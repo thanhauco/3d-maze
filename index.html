@@ -1,0 +1,718 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>3D Maze Puzzle</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { overflow: hidden; background: #000; font-family: 'Segoe UI', sans-serif; }
+canvas { display: block; }
+
+/* HUD */
+#hud {
+  position: fixed; top: 0; left: 0; right: 0;
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 12px 24px; z-index: 10;
+  background: linear-gradient(180deg, rgba(0,0,0,0.7) 0%, transparent 100%);
+  pointer-events: none;
+}
+#hud > * { pointer-events: auto; }
+.hud-item {
+  color: #0ff; font-size: 16px; font-weight: 600;
+  text-shadow: 0 0 10px #0ff, 0 0 20px #08f;
+  letter-spacing: 1px;
+}
+.hud-item span { color: #fff; }
+
+/* Minimap */
+#minimap-container {
+  position: fixed; bottom: 20px; right: 20px; z-index: 10;
+  border: 2px solid rgba(0,255,255,0.5);
+  border-radius: 8px; overflow: hidden;
+  box-shadow: 0 0 20px rgba(0,255,255,0.3);
+}
+#minimap { display: block; }
+
+/* Crosshair */
+#crosshair {
+  position: fixed; top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+  width: 20px; height: 20px; z-index: 10;
+  pointer-events: none;
+}
+#crosshair::before, #crosshair::after {
+  content: ''; position: absolute; background: rgba(0,255,255,0.7);
+}
+#crosshair::before { width: 2px; height: 100%; left: 50%; transform: translateX(-50%); }
+#crosshair::after { height: 2px; width: 100%; top: 50%; transform: translateY(-50%); }
+
+/* Menu overlay */
+#menu {
+  position: fixed; inset: 0; z-index: 100;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: radial-gradient(ellipse at center, rgba(0,20,40,0.95) 0%, rgba(0,0,0,0.98) 100%);
+}
+#menu h1 {
+  font-size: 64px; color: #0ff; margin-bottom: 8px;
+  text-shadow: 0 0 30px #0ff, 0 0 60px #08f, 0 0 90px #04f;
+  animation: glow 2s ease-in-out infinite alternate;
+}
+@keyframes glow {
+  from { text-shadow: 0 0 20px #0ff, 0 0 40px #08f; }
+  to { text-shadow: 0 0 40px #0ff, 0 0 80px #08f, 0 0 120px #04f; }
+}
+#menu p { color: #8cf; font-size: 18px; margin-bottom: 40px; }
+.menu-btn {
+  padding: 14px 48px; margin: 8px; font-size: 18px; font-weight: 700;
+  border: 2px solid #0ff; border-radius: 6px;
+  background: rgba(0,255,255,0.1); color: #0ff;
+  cursor: pointer; transition: all 0.3s;
+  text-transform: uppercase; letter-spacing: 2px;
+}
+.menu-btn:hover {
+  background: rgba(0,255,255,0.3);
+  box-shadow: 0 0 30px rgba(0,255,255,0.5);
+  transform: scale(1.05);
+}
+.size-btns { display: flex; gap: 10px; margin-bottom: 20px; }
+
+/* Win screen */
+#win {
+  position: fixed; inset: 0; z-index: 100;
+  display: none; flex-direction: column; align-items: center; justify-content: center;
+  background: radial-gradient(ellipse at center, rgba(0,40,20,0.95) 0%, rgba(0,0,0,0.98) 100%);
+}
+#win h1 {
+  font-size: 56px; color: #0f8; margin-bottom: 12px;
+  text-shadow: 0 0 30px #0f8, 0 0 60px #0a6;
+}
+#win p { color: #8fa; font-size: 20px; margin-bottom: 30px; }
+
+/* Instructions */
+#instructions {
+  position: fixed; bottom: 20px; left: 20px; z-index: 10;
+  color: rgba(255,255,255,0.5); font-size: 12px; line-height: 1.6;
+  pointer-events: none; transition: opacity 1s;
+}
+
+/* Compass */
+#compass {
+  position: fixed; top: 70px; right: 20px; z-index: 10;
+  width: 60px; height: 60px;
+}
+
+/* Stamina bar */
+#stamina-container {
+  position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+  z-index: 10; width: 200px; height: 6px;
+  background: rgba(255,255,255,0.1); border-radius: 3px;
+  overflow: hidden;
+}
+#stamina-bar {
+  width: 100%; height: 100%; background: linear-gradient(90deg, #0ff, #0f8);
+  border-radius: 3px; transition: width 0.1s;
+}
+
+/* Torch effect */
+#torch-vignette {
+  position: fixed; inset: 0; z-index: 5; pointer-events: none;
+  background: radial-gradient(circle at 50% 50%, transparent 20%, rgba(0,0,0,0.6) 70%, rgba(0,0,0,0.9) 100%);
+}
+</style>
+</head>
+<body>
+
+<div id="menu">
+  <h1>⬡ MAZE</h1>
+  <p>Find your way through the neon labyrinth</p>
+  <div class="size-btns">
+    <button class="menu-btn" onclick="startGame(10)">Small</button>
+    <button class="menu-btn" onclick="startGame(20)">Medium</button>
+    <button class="menu-btn" onclick="startGame(30)">Large</button>
+  </div>
+  <p style="font-size:13px;color:#568">WASD move · Mouse look · Shift sprint · Space jump · F toggle flashlight · M toggle map</p>
+</div>
+
+<div id="win">
+  <h1>🏆 ESCAPED!</h1>
+  <p id="win-stats"></p>
+  <button class="menu-btn" onclick="location.reload()">Play Again</button>
+</div>
+
+<div id="hud" style="display:none">
+  <div class="hud-item">⏱ <span id="timer">00:00</span></div>
+  <div class="hud-item">STEPS: <span id="steps">0</span></div>
+  <div class="hud-item" id="level-display">LEVEL: <span id="level">1</span></div>
+</div>
+
+<div id="crosshair" style="display:none"></div>
+<div id="torch-vignette" style="display:none"></div>
+
+<div id="stamina-container" style="display:none">
+  <div id="stamina-bar"></div>
+</div>
+
+<div id="minimap-container" style="display:none">
+  <canvas id="minimap" width="180" height="180"></canvas>
+</div>
+
+<canvas id="compass" style="display:none"></canvas>
+
+<div id="instructions" style="display:none">
+  WASD - Move<br>Mouse - Look<br>Shift - Sprint<br>Space - Jump<br>F - Flashlight<br>M - Toggle Map
+</div>
+
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.164.1/build/three.module.js" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+// ── Game State ──
+let maze, mazeW, mazeH, cellSize = 4, wallH = 4;
+let scene, camera, renderer, clock;
+let playerPos, playerVel, playerAngleY = 0, playerAngleX = 0;
+let keys = {}, isLocked = false;
+let stepCount = 0, startTime, elapsed = 0;
+let stamina = 100, flashlightOn = true, mapVisible = true;
+let particles = [], collectibles = [], collectedCount = 0;
+let flashlight, ambientLight;
+let jumpVel = 0, onGround = true;
+let goalPos;
+let gameRunning = false;
+
+// ── Maze Generation (Recursive Backtracker) ──
+function generateMaze(w, h) {
+  const grid = Array.from({ length: h }, () => Array.from({ length: w }, () => ({ walls: [true, true, true, true], visited: false })));
+  const stack = [];
+  const start = grid[0][0];
+  start.visited = true;
+  stack.push([0, 0]);
+
+  while (stack.length > 0) {
+    const [cx, cy] = stack[stack.length - 1];
+    const neighbors = [];
+    const dirs = [[0,-1,0,2],[1,0,1,3],[0,1,2,0],[-1,0,3,1]];
+    for (const [dx, dy, w1, w2] of dirs) {
+      const nx = cx + dx, ny = cy + dy;
+      if (nx >= 0 && nx < w && ny >= 0 && ny < h && !grid[ny][nx].visited)
+        neighbors.push([nx, ny, w1, w2]);
+    }
+    if (neighbors.length > 0) {
+      const [nx, ny, w1, w2] = neighbors[Math.floor(Math.random() * neighbors.length)];
+      grid[cy][cx].walls[w1] = false;
+      grid[ny][nx].walls[w2] = false;
+      grid[ny][nx].visited = true;
+      stack.push([nx, ny]);
+    } else {
+      stack.pop();
+    }
+  }
+  return grid;
+}
+
+// ── Build 3D Scene ──
+function buildScene() {
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x050510);
+  scene.fog = new THREE.FogExp2(0x050510, 0.04);
+
+  camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.1, 200);
+  renderer = new THREE.WebGLRenderer({ canvas: document.createElement('canvas'), antialias: true });
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.8;
+  document.body.prepend(renderer.domElement);
+
+  // Lighting
+  ambientLight = new THREE.AmbientLight(0x112244, 0.3);
+  scene.add(ambientLight);
+
+  // Player flashlight
+  flashlight = new THREE.SpotLight(0xffffff, 3, 30, Math.PI / 5, 0.5, 1.5);
+  flashlight.castShadow = true;
+  flashlight.shadow.mapSize.set(1024, 1024);
+  camera.add(flashlight);
+  flashlight.position.set(0, 0, 0);
+  flashlight.target.position.set(0, 0, -1);
+  camera.add(flashlight.target);
+  scene.add(camera);
+
+  // Materials
+  const floorMat = new THREE.MeshStandardMaterial({
+    color: 0x111122, roughness: 0.8, metalness: 0.2
+  });
+  const wallMat = new THREE.MeshStandardMaterial({
+    color: 0x1a1a2e, roughness: 0.6, metalness: 0.3
+  });
+  const glowMat = new THREE.MeshStandardMaterial({
+    color: 0x00ffff, emissive: 0x00ffff, emissiveIntensity: 0.5
+  });
+
+  // Floor
+  const floorGeo = new THREE.PlaneGeometry(mazeW * cellSize + 2, mazeH * cellSize + 2);
+  const floor = new THREE.Mesh(floorGeo, floorMat);
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.set(mazeW * cellSize / 2, 0, mazeH * cellSize / 2);
+  floor.receiveShadow = true;
+  scene.add(floor);
+
+  // Ceiling
+  const ceiling = new THREE.Mesh(floorGeo, new THREE.MeshStandardMaterial({ color: 0x0a0a1a, roughness: 0.9 }));
+  ceiling.rotation.x = Math.PI / 2;
+  ceiling.position.set(mazeW * cellSize / 2, wallH, mazeH * cellSize / 2);
+  scene.add(ceiling);
+
+  // Build walls with merged geometry for perf
+  const wallGeos = [];
+  const edgeGeos = [];
+  const tempMatrix = new THREE.Matrix4();
+
+  for (let y = 0; y < mazeH; y++) {
+    for (let x = 0; x < mazeW; x++) {
+      const cell = maze[y][x];
+      const cx = x * cellSize + cellSize / 2;
+      const cz = y * cellSize + cellSize / 2;
+
+      // Top wall (N)
+      if (cell.walls[0]) {
+        const g = new THREE.BoxGeometry(cellSize, wallH, 0.3);
+        tempMatrix.makeTranslation(cx, wallH / 2, cz - cellSize / 2);
+        g.applyMatrix4(tempMatrix);
+        wallGeos.push(g);
+      }
+      // Right wall (E)
+      if (cell.walls[1]) {
+        const g = new THREE.BoxGeometry(0.3, wallH, cellSize);
+        tempMatrix.makeTranslation(cx + cellSize / 2, wallH / 2, cz);
+        g.applyMatrix4(tempMatrix);
+        wallGeos.push(g);
+      }
+      // Bottom wall (S)
+      if (cell.walls[2] && y === mazeH - 1) {
+        const g = new THREE.BoxGeometry(cellSize, wallH, 0.3);
+        tempMatrix.makeTranslation(cx, wallH / 2, cz + cellSize / 2);
+        g.applyMatrix4(tempMatrix);
+        wallGeos.push(g);
+      }
+      // Left wall (W)
+      if (cell.walls[3] && x === 0) {
+        const g = new THREE.BoxGeometry(0.3, wallH, cellSize);
+        tempMatrix.makeTranslation(cx - cellSize / 2, wallH / 2, cz);
+        g.applyMatrix4(tempMatrix);
+        wallGeos.push(g);
+      }
+
+      // Neon edge lines on floor
+      if ((x + y) % 3 === 0) {
+        const eg = new THREE.BoxGeometry(cellSize - 0.5, 0.05, cellSize - 0.5);
+        tempMatrix.makeTranslation(cx, 0.02, cz);
+        eg.applyMatrix4(tempMatrix);
+        edgeGeos.push(eg);
+      }
+    }
+  }
+
+  // Merge wall geometry
+  if (wallGeos.length > 0) {
+    const mergedWalls = mergeGeometries(wallGeos);
+    const wallMesh = new THREE.Mesh(mergedWalls, wallMat);
+    wallMesh.castShadow = true;
+    wallMesh.receiveShadow = true;
+    scene.add(wallMesh);
+  }
+
+  // Merge edge geometry
+  if (edgeGeos.length > 0) {
+    const mergedEdges = mergeGeometries(edgeGeos);
+    const edgeMesh = new THREE.Mesh(mergedEdges, glowMat);
+    scene.add(edgeMesh);
+  }
+
+  // Collectible orbs scattered through maze
+  collectibles = [];
+  const orbGeo = new THREE.SphereGeometry(0.2, 16, 16);
+  const orbColors = [0x00ffff, 0xff00ff, 0xffff00, 0x00ff88];
+  for (let i = 0; i < Math.floor(mazeW * mazeH * 0.15); i++) {
+    const rx = Math.floor(Math.random() * mazeW);
+    const ry = Math.floor(Math.random() * mazeH);
+    if (rx === 0 && ry === 0) continue;
+    const color = orbColors[Math.floor(Math.random() * orbColors.length)];
+    const mat = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 2 });
+    const orb = new THREE.Mesh(orbGeo, mat);
+    orb.position.set(rx * cellSize + cellSize / 2, 1.5, ry * cellSize + cellSize / 2);
+    scene.add(orb);
+
+    // Point light for orb glow
+    const pl = new THREE.PointLight(color, 0.8, 6);
+    pl.position.copy(orb.position);
+    scene.add(pl);
+
+    collectibles.push({ mesh: orb, light: pl, collected: false });
+  }
+
+  // Goal marker
+  goalPos = new THREE.Vector3(
+    (mazeW - 1) * cellSize + cellSize / 2,
+    0,
+    (mazeH - 1) * cellSize + cellSize / 2
+  );
+
+  // Goal beacon
+  const goalGeo = new THREE.CylinderGeometry(0.1, 0.8, wallH, 6);
+  const goalMat = new THREE.MeshStandardMaterial({ color: 0x00ff88, emissive: 0x00ff88, emissiveIntensity: 3, transparent: true, opacity: 0.6 });
+  const goalMesh = new THREE.Mesh(goalGeo, goalMat);
+  goalMesh.position.set(goalPos.x, wallH / 2, goalPos.z);
+  scene.add(goalMesh);
+
+  const goalLight = new THREE.PointLight(0x00ff88, 2, 15);
+  goalLight.position.set(goalPos.x, 2, goalPos.z);
+  scene.add(goalLight);
+
+  // Floating particles
+  particles = [];
+  const partGeo = new THREE.BufferGeometry();
+  const partCount = 300;
+  const partPositions = new Float32Array(partCount * 3);
+  for (let i = 0; i < partCount; i++) {
+    partPositions[i * 3] = Math.random() * mazeW * cellSize;
+    partPositions[i * 3 + 1] = Math.random() * wallH;
+    partPositions[i * 3 + 2] = Math.random() * mazeH * cellSize;
+  }
+  partGeo.setAttribute('position', new THREE.BufferAttribute(partPositions, 3));
+  const partMat = new THREE.PointsMaterial({ color: 0x00ffff, size: 0.08, transparent: true, opacity: 0.6 });
+  const partMesh = new THREE.Points(partGeo, partMat);
+  scene.add(partMesh);
+  particles.push(partMesh);
+}
+
+function mergeGeometries(geos) {
+  let totalVerts = 0, totalIdx = 0;
+  for (const g of geos) {
+    totalVerts += g.attributes.position.count;
+    totalIdx += g.index ? g.index.count : 0;
+  }
+  const positions = new Float32Array(totalVerts * 3);
+  const normals = new Float32Array(totalVerts * 3);
+  const indices = new Uint32Array(totalIdx);
+  let vOff = 0, iOff = 0, vBase = 0;
+  for (const g of geos) {
+    const pArr = g.attributes.position.array;
+    const nArr = g.attributes.normal.array;
+    positions.set(pArr, vOff * 3);
+    normals.set(nArr, vOff * 3);
+    if (g.index) {
+      for (let i = 0; i < g.index.count; i++) indices[iOff + i] = g.index.array[i] + vBase;
+      iOff += g.index.count;
+    }
+    vBase += g.attributes.position.count;
+    vOff += g.attributes.position.count;
+    g.dispose();
+  }
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  merged.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  merged.setIndex(new THREE.BufferAttribute(indices, 1));
+  return merged;
+}
+
+// ── Collision ──
+function canMove(x, z) {
+  const r = 0.35;
+  for (let dx = -1; dx <= 1; dx += 2) {
+    for (let dz = -1; dz <= 1; dz += 2) {
+      const px = x + dx * r, pz = z + dz * r;
+      const cx = Math.floor(px / cellSize), cy = Math.floor(pz / cellSize);
+      if (cx < 0 || cx >= mazeW || cy < 0 || cy >= mazeH) return false;
+      const cell = maze[cy][cx];
+      const lx = px - cx * cellSize, lz = pz - cy * cellSize;
+      if (cell.walls[0] && lz < 0.3) return false;
+      if (cell.walls[2] && lz > cellSize - 0.3) return false;
+      if (cell.walls[3] && lx < 0.3) return false;
+      if (cell.walls[1] && lx > cellSize - 0.3) return false;
+    }
+  }
+  return true;
+}
+
+// ── Input ──
+function setupInput() {
+  document.addEventListener('keydown', e => {
+    keys[e.code] = true;
+    if (e.code === 'KeyF') {
+      flashlightOn = !flashlightOn;
+      flashlight.visible = flashlightOn;
+      document.getElementById('torch-vignette').style.opacity = flashlightOn ? '0.5' : '1';
+    }
+    if (e.code === 'KeyM') {
+      mapVisible = !mapVisible;
+      document.getElementById('minimap-container').style.display = mapVisible ? 'block' : 'none';
+    }
+  });
+  document.addEventListener('keyup', e => keys[e.code] = false);
+  document.addEventListener('mousemove', e => {
+    if (!isLocked) return;
+    playerAngleY -= e.movementX * 0.002;
+    playerAngleX -= e.movementY * 0.002;
+    playerAngleX = Math.max(-Math.PI / 3, Math.min(Math.PI / 3, playerAngleX));
+  });
+  renderer.domElement.addEventListener('click', () => {
+    if (gameRunning) renderer.domElement.requestPointerLock();
+  });
+  document.addEventListener('pointerlockchange', () => {
+    isLocked = document.pointerLockElement === renderer.domElement;
+  });
+  window.addEventListener('resize', () => {
+    camera.aspect = innerWidth / innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(innerWidth, innerHeight);
+  });
+}
+
+// ── Minimap ──
+function drawMinimap() {
+  if (!mapVisible) return;
+  const canvas = document.getElementById('minimap');
+  const ctx = canvas.getContext('2d');
+  const s = canvas.width / mazeW;
+
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = 'rgba(0,10,20,0.9)';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  ctx.strokeStyle = 'rgba(0,255,255,0.3)';
+  ctx.lineWidth = 1;
+
+  for (let y = 0; y < mazeH; y++) {
+    for (let x = 0; x < mazeW; x++) {
+      const cell = maze[y][x];
+      const px = x * s, py = y * s;
+      if (cell.walls[0]) { ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + s, py); ctx.stroke(); }
+      if (cell.walls[1]) { ctx.beginPath(); ctx.moveTo(px + s, py); ctx.lineTo(px + s, py + s); ctx.stroke(); }
+      if (cell.walls[2]) { ctx.beginPath(); ctx.moveTo(px, py + s); ctx.lineTo(px + s, py + s); ctx.stroke(); }
+      if (cell.walls[3]) { ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px, py + s); ctx.stroke(); }
+    }
+  }
+
+  // Goal
+  ctx.fillStyle = '#0f8';
+  ctx.beginPath();
+  ctx.arc((mazeW - 0.5) * s, (mazeH - 0.5) * s, 3, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Collectibles
+  for (const c of collectibles) {
+    if (!c.collected) {
+      ctx.fillStyle = '#ff0';
+      const ox = c.mesh.position.x / cellSize * s;
+      const oz = c.mesh.position.z / cellSize * s;
+      ctx.beginPath();
+      ctx.arc(ox, oz, 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Player
+  const ppx = playerPos.x / cellSize * s;
+  const ppz = playerPos.z / cellSize * s;
+  ctx.fillStyle = '#f00';
+  ctx.beginPath();
+  ctx.arc(ppx, ppz, 3, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Direction
+  ctx.strokeStyle = '#f00';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(ppx, ppz);
+  ctx.lineTo(ppx + Math.sin(-playerAngleY) * 8, ppz + Math.cos(-playerAngleY) * -8);
+  ctx.stroke();
+}
+
+// ── Compass ──
+function drawCompass() {
+  const canvas = document.getElementById('compass');
+  const ctx = canvas.getContext('2d');
+  const cx = 30, cy = 30, r = 24;
+  ctx.clearRect(0, 0, 60, 60);
+
+  ctx.strokeStyle = 'rgba(0,255,255,0.4)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.stroke();
+
+  const angle = playerAngleY;
+  const dirs = [['N', 0], ['E', -Math.PI/2], ['S', Math.PI], ['W', Math.PI/2]];
+  ctx.font = '10px monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (const [label, a] of dirs) {
+    const da = a + angle;
+    const dx = cx + Math.sin(da) * (r - 8);
+    const dy = cy - Math.cos(da) * (r - 8);
+    ctx.fillStyle = label === 'N' ? '#f44' : 'rgba(0,255,255,0.6)';
+    ctx.fillText(label, dx, dy);
+  }
+
+  // Needle
+  ctx.strokeStyle = '#f44';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy);
+  ctx.lineTo(cx + Math.sin(angle) * (r - 2), cy - Math.cos(angle) * (r - 2));
+  ctx.stroke();
+}
+
+// ── Game Loop ──
+function update(dt) {
+  if (!gameRunning) return;
+
+  const speed = keys['ShiftLeft'] || keys['ShiftRight'] ? 8 : 5;
+  const isSprinting = (keys['ShiftLeft'] || keys['ShiftRight']) && (keys['KeyW'] || keys['KeyS'] || keys['KeyA'] || keys['KeyD']);
+
+  // Stamina
+  if (isSprinting && stamina > 0) stamina = Math.max(0, stamina - 30 * dt);
+  else stamina = Math.min(100, stamina + 15 * dt);
+  const effectiveSpeed = (stamina <= 0 && isSprinting) ? 5 : speed;
+  document.getElementById('stamina-bar').style.width = stamina + '%';
+
+  // Movement
+  let dx = 0, dz = 0;
+  const forward = effectiveSpeed * dt;
+  if (keys['KeyW']) { dx -= Math.sin(playerAngleY) * forward; dz -= Math.cos(playerAngleY) * forward; }
+  if (keys['KeyS']) { dx += Math.sin(playerAngleY) * forward; dz += Math.cos(playerAngleY) * forward; }
+  if (keys['KeyA']) { dx -= Math.cos(playerAngleY) * forward; dz += Math.sin(playerAngleY) * forward; }
+  if (keys['KeyD']) { dx += Math.cos(playerAngleY) * forward; dz -= Math.sin(playerAngleY) * forward; }
+
+  const prevX = playerPos.x, prevZ = playerPos.z;
+  if (canMove(playerPos.x + dx, playerPos.z)) playerPos.x += dx;
+  if (canMove(playerPos.x, playerPos.z + dz)) playerPos.z += dz;
+
+  if (Math.abs(playerPos.x - prevX) > 0.01 || Math.abs(playerPos.z - prevZ) > 0.01) {
+    stepCount++;
+    document.getElementById('steps').textContent = Math.floor(stepCount / 15);
+  }
+
+  // Jump
+  if (keys['Space'] && onGround) { jumpVel = 6; onGround = false; }
+  playerPos.y += jumpVel * dt;
+  jumpVel -= 15 * dt;
+  if (playerPos.y <= 1.6) { playerPos.y = 1.6; jumpVel = 0; onGround = true; }
+
+  // Camera
+  camera.position.copy(playerPos);
+  camera.rotation.order = 'YXZ';
+  camera.rotation.y = playerAngleY;
+  camera.rotation.x = playerAngleX;
+
+  // Animate collectibles
+  const time = clock.getElapsedTime();
+  for (const c of collectibles) {
+    if (c.collected) continue;
+    c.mesh.position.y = 1.5 + Math.sin(time * 2 + c.mesh.position.x) * 0.3;
+    c.mesh.rotation.y = time * 2;
+
+    // Check collection
+    const dist = playerPos.distanceTo(c.mesh.position);
+    if (dist < 1.2) {
+      c.collected = true;
+      c.mesh.visible = false;
+      c.light.intensity = 0;
+      collectedCount++;
+    }
+  }
+
+  // Animate particles
+  for (const p of particles) {
+    const pos = p.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      pos.array[i * 3 + 1] += Math.sin(time + i) * 0.003;
+      if (pos.array[i * 3 + 1] > wallH) pos.array[i * 3 + 1] = 0;
+    }
+    pos.needsUpdate = true;
+  }
+
+  // Timer
+  elapsed = (Date.now() - startTime) / 1000;
+  const mins = Math.floor(elapsed / 60).toString().padStart(2, '0');
+  const secs = Math.floor(elapsed % 60).toString().padStart(2, '0');
+  document.getElementById('timer').textContent = `${mins}:${secs}`;
+
+  // Win check
+  const distToGoal = Math.sqrt((playerPos.x - goalPos.x) ** 2 + (playerPos.z - goalPos.z) ** 2);
+  if (distToGoal < 1.5) winGame();
+
+  // Head bob
+  if (dx !== 0 || dz !== 0) {
+    camera.position.y += Math.sin(time * 10) * 0.03;
+  }
+}
+
+function winGame() {
+  gameRunning = false;
+  document.exitPointerLock();
+  const totalCollectibles = collectibles.length;
+  const mins = Math.floor(elapsed / 60);
+  const secs = Math.floor(elapsed % 60);
+  document.getElementById('win-stats').textContent =
+    `Time: ${mins}m ${secs}s · Steps: ${Math.floor(stepCount/15)} · Orbs: ${collectedCount}/${totalCollectibles}`;
+  document.getElementById('win').style.display = 'flex';
+  document.getElementById('hud').style.display = 'none';
+}
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  update(dt);
+  if (gameRunning) {
+    drawMinimap();
+    drawCompass();
+  }
+  renderer.render(scene, camera);
+}
+
+// ── Start Game ──
+window.startGame = function(size) {
+  mazeW = size;
+  mazeH = size;
+  maze = generateMaze(mazeW, mazeH);
+
+  buildScene();
+  setupInput();
+
+  playerPos = new THREE.Vector3(cellSize / 2, 1.6, cellSize / 2);
+  camera.position.copy(playerPos);
+
+  startTime = Date.now();
+  stepCount = 0;
+  collectedCount = 0;
+  gameRunning = true;
+  clock = new THREE.Clock();
+
+  // Show HUD
+  document.getElementById('menu').style.display = 'none';
+  document.getElementById('hud').style.display = 'flex';
+  document.getElementById('crosshair').style.display = 'block';
+  document.getElementById('torch-vignette').style.display = 'block';
+  document.getElementById('torch-vignette').style.opacity = '0.5';
+  document.getElementById('stamina-container').style.display = 'block';
+  document.getElementById('minimap-container').style.display = 'block';
+  document.getElementById('compass').style.display = 'block';
+  document.getElementById('instructions').style.display = 'block';
+
+  // Fade out instructions
+  setTimeout(() => {
+    document.getElementById('instructions').style.opacity = '0';
+  }, 8000);
+
+  renderer.domElement.requestPointerLock();
+  animate();
+};
+</script>
+</body>
+</html>
